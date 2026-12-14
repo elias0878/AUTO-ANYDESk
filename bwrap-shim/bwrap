@@ -1,0 +1,63 @@
+#!/bin/bash
+# Shim for bwrap used by glycin (through AnyDesk).
+# This environment blocks namespaces, so the real bwrap cannot create one.
+# This shim skips the sandbox and runs the command directly, with the same
+# environment and /tmp paths that bwrap would have set up.
+
+echo "$(date '+%F %T') $*" >> /tmp/bwrap-shim.log 2>/dev/null
+
+args=("$@")
+i=0
+n=${#args[@]}
+declare -a envset=()
+cmd=()
+
+while [ $i -lt $n ]; do
+  a="${args[$i]}"
+  case "$a" in
+    # options without an argument
+    --unshare-all|--unshare-user|--unshare-user-try|--unshare-pid|--unshare-net|\
+    --unshare-ipc|--unshare-uts|--unshare-cgroup|--unshare-cgroup-try|--share-net|\
+    --die-with-parent|--new-session|--clearenv|--as-pid-1|--disable-userns|\
+    --assert-userns-disabled|--notify-fd|--lock-file)
+      if [ "$a" = "--clearenv" ]; then envset=("__CLEAR__"); fi
+      i=$((i+1))
+      ;;
+    # options with two arguments
+    --ro-bind|--bind|--ro-bind-try|--bind-try|--dev-bind|--dev-bind-try|\
+    --symlink|--setenv|--file|--bind-data|--ro-bind-data|--chmod)
+      if [ "$a" = "--setenv" ]; then envset+=("${args[$((i+1))]}=${args[$((i+2))]}"); fi
+      i=$((i+3))
+      ;;
+    # options with one argument
+    --chdir|--tmpfs|--dev|--proc|--mqueue|--seccomp|--perms|--size|--chown|\
+    --remount-ro|--dir|--cap-add|--cap-drop|--uid|--gid|--hostname|--unsetenv|\
+    --args|--level-prefix)
+      if [ "$a" = "--tmpfs" ] || [ "$a" = "--dir" ]; then
+        mkdir -p "${args[$((i+1))]}" 2>/dev/null
+      fi
+      i=$((i+2))
+      ;;
+    --)
+      i=$((i+1))
+      ;;
+    -*)
+      i=$((i+1))
+      ;;
+    *)
+      cmd=("${args[@]:$i}")
+      break
+      ;;
+  esac
+done
+
+if [ ${#cmd[@]} -eq 0 ]; then
+  exit 0
+fi
+
+if [ "${envset[0]:-}" = "__CLEAR__" ]; then
+  unset 'envset[0]'
+  exec env -i "${envset[@]}" "${cmd[@]}"
+fi
+
+exec env "${envset[@]}" "${cmd[@]}"

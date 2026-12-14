@@ -11,6 +11,15 @@ SETTINGS_DIR="/root/.anydesk"
 SETTINGS_FILE="$SETTINGS_DIR/system.conf"
 DISPLAY_NUM=":0"
 
+# Fix: AnyDesk loads images through glycin, which runs its image loader inside
+# bwrap (namespaces). Namespaces are blocked in this environment, so the loader
+# dies and the AnyDesk backend crashes on every incoming connection
+# ("Could not create bitmap ... Loader process exited early", "IPC socket closed").
+# The bundled shim runs the loader without a sandbox.
+export GLYCIN_DISABLE_SANDBOX=1
+SHIM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bwrap-shim"
+export PATH="$SHIM_DIR:$PATH"
+
 # Logging function
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
